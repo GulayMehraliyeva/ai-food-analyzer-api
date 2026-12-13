@@ -13,6 +13,7 @@ env/
 # Secrets / local config
 .env
 .env.*
+!.env.example
 
 # Build output
 build/
@@ -27,3 +28,10 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Runtime files
+uploads/
+alerts/
+alerts.log
+frontend/node_modules/
+frontend/dist/

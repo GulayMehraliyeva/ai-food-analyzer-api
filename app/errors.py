@@ -6,6 +6,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 
+from app.exceptions import StoreUnavailable
+
 logger = logging.getLogger("food_analyzer")
 
 
@@ -19,8 +21,17 @@ class ErrorCode:
     FORBIDDEN = "FORBIDDEN"                        # 403
     NOT_FOUND = "NOT_FOUND"                        # 404 - resource does not exist (or is not yours)
     ENDPOINT_NOT_FOUND = "ENDPOINT_NOT_FOUND"      # 404 - URL does not exist
+    IMAGE_NOT_FOUND = "IMAGE_NOT_FOUND"            # 404 - meal exists but has no stored photo
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"      # 405
     CONFLICT = "CONFLICT"                          # 409
+    UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE"  # 415 - upload is not a JPEG/PNG image
+    PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"        # 413 - image larger than 5 MB
+    NUTRITION_NOT_FOUND = "NUTRITION_NOT_FOUND"    # 422 - USDA has no data for an ingredient name
+    AI_UNAVAILABLE = "AI_UNAVAILABLE"              # 502 - vision model could not be called
+    AI_INVALID_RESPONSE = "AI_INVALID_RESPONSE"    # 502 - vision model answer failed schema validation
+    NUTRITION_UNAVAILABLE = "NUTRITION_UNAVAILABLE"  # 502 / 503 - USDA down, slow or rate limited
+    SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"    # 503 - meal history database not reachable
+    ANALYSIS_TIMEOUT = "ANALYSIS_TIMEOUT"          # 504 - analysis took longer than the 15 s limit
     INTERNAL_ERROR = "INTERNAL_ERROR"              # 500
 
 
@@ -113,6 +124,14 @@ def register_exception_handlers(app: FastAPI):
             details.append({"field": ".".join(loc) or "request", "message": err.get("msg", "Invalid value.")})
         return error_response(
             400, ErrorCode.VALIDATION_ERROR, "The request contains invalid or missing fields.", details
+        )
+
+    @app.exception_handler(StoreUnavailable)
+    async def handle_store_unavailable(request: Request, exc: StoreUnavailable):
+        return error_response(
+            503,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "The meal history database is temporarily unavailable. Please try again later.",
         )
 
     @app.exception_handler(Exception)

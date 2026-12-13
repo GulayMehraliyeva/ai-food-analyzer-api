@@ -27,6 +27,18 @@ NUTRITION_PER_100G = {
 SUPPORTED_INGREDIENTS = sorted(NUTRITION_PER_100G)
 
 
+class AiEstimate(tuple):
+    """Per-100 g facts (kcal, protein, carbs, fat) estimated by the AI because USDA had no record. Behaves like a tuple."""
+
+
+class UsdaFacts(tuple):
+    """Validated nutrition snapshot with source identity."""
+    def __new__(cls, values, fdc_id=None, description=None, data_type=None, score=None):
+        obj = super().__new__(cls, values)
+        obj.fdc_id, obj.description, obj.data_type, obj.score = fdc_id, description, data_type, score
+        return obj
+
+
 def normalize_name(name: str) -> str:
     return " ".join(name.strip().lower().split())
 
@@ -35,8 +47,9 @@ def is_known_ingredient(name: str) -> bool:
     return normalize_name(name) in NUTRITION_PER_100G
 
 
-def ingredient_nutrition(name: str, grams: float) -> dict:
-    kcal, protein, carbs, fat = NUTRITION_PER_100G[normalize_name(name)]
+def ingredient_nutrition(name: str, grams: float, per_100g: tuple | None = None) -> dict:
+    """Scale per-100 g facts to `grams`. Uses the built-in table when `per_100g` is not given."""
+    kcal, protein, carbs, fat = per_100g if per_100g is not None else NUTRITION_PER_100G[normalize_name(name)]
     factor = grams / 100
     return {
         "calories": round(kcal * factor, 1),
@@ -46,8 +59,12 @@ def ingredient_nutrition(name: str, grams: float) -> dict:
     }
 
 
-def analyze_ingredients(ingredients: list[dict]) -> tuple[list[dict], dict, str]:
+def analyze_ingredients(ingredients: list[dict], facts: dict | None = None) -> tuple[list[dict], dict, str]:
     """Return (ingredients with nutrition, meal totals, status).
+
+    `facts` maps a normalised ingredient name to its (kcal, protein, carbs, fat) per 100 g, as
+    returned by the nutrition service (USDA FoodData Central, FR-03). Without it the built-in
+    mock table is used.
 
     An empty ingredient list means the AI could not recognise the meal, so the
     status is "unknown" and all totals are 0 (FR-05).
@@ -56,10 +73,22 @@ def analyze_ingredients(ingredients: list[dict]) -> tuple[list[dict], dict, str]
     totals = {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0}
     for item in ingredients:
         name = normalize_name(item["name"])
-        facts = ingredient_nutrition(name, item["grams"])
-        enriched.append({"name": name, "grams": item["grams"], "confidence": item["confidence"], **facts})
+        per_100g = facts[name] if facts is not None else None
+        values = ingredient_nutrition(name, item["grams"], per_100g)
+        entry = {"name": name, "grams": item["grams"], "confidence": item["confidence"], **values}
+        for field in ("preparation", "portionUncertainty"):
+            if field in item:
+                entry[field] = item[field]
+        if isinstance(per_100g, AiEstimate):
+            entry["source"] = "ai-estimate"     # shown as "AI estimate" in the UI; USDA had no record
+        if isinstance(per_100g, UsdaFacts):
+            entry.update(source="usda", fdcId=per_100g.fdc_id, matchedDescription=per_100g.description,
+                         dataType=per_100g.data_type, matchScore=per_100g.score)
+        if isinstance(per_100g, (UsdaFacts, AiEstimate)):
+            entry["per100g"] = dict(zip(("calories", "protein", "carbs", "fat"), per_100g))
+        enriched.append(entry)
         for key in totals:
-            totals[key] += facts[key]
+            totals[key] += values[key]
     totals = {key: round(value, 1) for key, value in totals.items()}
     status = "analyzed" if enriched else "unknown"
     return enriched, totals, status

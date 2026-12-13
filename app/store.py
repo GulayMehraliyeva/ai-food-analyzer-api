@@ -80,9 +80,12 @@ _SEED = [
 ]
 
 
-def build_meal(meal_id: str, owner_id: str, fields: dict, created_at: str, updated_at: str) -> dict:
-    """Assemble a full meal record and compute its nutrition from the ingredients."""
-    ingredients, totals, status = analyze_ingredients(fields["ingredients"])
+def build_meal(meal_id: str, owner_id: str, fields: dict, created_at: str, updated_at: str, facts: dict | None = None) -> dict:
+    """Assemble a full meal record and compute its nutrition from the ingredients.
+
+    `facts` = per-100 g nutrition from the nutrition service; without it the mock table is used.
+    """
+    ingredients, totals, status = analyze_ingredients(fields["ingredients"], facts)
     return {
         "id": meal_id,
         "ownerId": owner_id,
@@ -99,7 +102,14 @@ def build_meal(meal_id: str, owner_id: str, fields: dict, created_at: str, updat
     }
 
 
-class MealStore:
+class MemoryMealStore:
+    """In-memory meal store with seed data (Assignment 2 mock backend, offline tests).
+
+    Same async interface as PostgresMealStore (app/db.py).
+    """
+
+    kind = "in-memory"
+
     def __init__(self):
         self._lock = threading.Lock()
         self.reset()
@@ -114,16 +124,22 @@ class MealStore:
                 self._meals[meal["id"]] = meal
             self._next_id = 106
 
-    def all(self) -> list[dict]:
+    async def ping(self) -> bool:
+        return True
+
+    async def close(self) -> None:
+        return None
+
+    async def all(self) -> list[dict]:
         with self._lock:
             return [copy.deepcopy(m) for m in self._meals.values()]
 
-    def get(self, meal_id: str) -> dict | None:
+    async def get(self, meal_id: str) -> dict | None:
         with self._lock:
             meal = self._meals.get(meal_id)
             return copy.deepcopy(meal) if meal else None
 
-    def find_duplicate(self, owner_id: str, title: str, eaten_at: str, exclude_id: str | None = None):
+    async def find_duplicate(self, owner_id: str, title: str, eaten_at: str, exclude_id: str | None = None):
         """A meal with the same owner, title and time is treated as a duplicate upload."""
         with self._lock:
             for meal in self._meals.values():
@@ -136,29 +152,48 @@ class MealStore:
                     return copy.deepcopy(meal)
         return None
 
-    def create(self, owner_id: str, fields: dict) -> dict:
+    async def create(self, owner_id: str, fields: dict, facts: dict | None = None) -> dict:
         with self._lock:
             meal_id = f"meal_{self._next_id}"
             self._next_id += 1
             now = utc_now_iso()
-            meal = build_meal(meal_id, owner_id, fields, now, now)
+            meal = build_meal(meal_id, owner_id, fields, now, now, facts)
             self._meals[meal_id] = meal
             return copy.deepcopy(meal)
 
-    def replace(self, meal_id: str, fields: dict) -> dict:
+    async def replace(self, meal_id: str, fields: dict, facts: dict | None = None) -> dict:
         with self._lock:
             old = self._meals[meal_id]
-            meal = build_meal(meal_id, old["ownerId"], fields, old["createdAt"], utc_now_iso())
+            meal = build_meal(meal_id, old["ownerId"], fields, old["createdAt"], utc_now_iso(), facts)
             self._meals[meal_id] = meal
             return copy.deepcopy(meal)
 
-    def delete(self, meal_id: str) -> None:
+    async def delete(self, meal_id: str) -> None:
         with self._lock:
             del self._meals[meal_id]
 
-    def count(self) -> int:
+    async def count(self) -> int:
         with self._lock:
             return len(self._meals)
 
 
-store = MealStore()
+class StoreProxy:
+    """The routers always talk to `store`; at start-up it can be pointed at PostgreSQL."""
+
+    def __init__(self, backend):
+        self.backend = backend
+
+    def use(self, backend) -> None:
+        self.backend = backend
+
+    def reset(self) -> None:
+        """Tests: go back to the in-memory store with fresh seed data."""
+        if not isinstance(self.backend, MemoryMealStore):
+            self.backend = MemoryMealStore()
+        self.backend.reset()
+
+    def __getattr__(self, name):
+        return getattr(self.backend, name)
+
+
+store = StoreProxy(MemoryMealStore())
