@@ -1,7 +1,7 @@
 
 """Vision-language model providers (FR-01).
 
-Select one with AI_PROVIDER=gemini|deepseek|mock.
+Select one with AI_PROVIDER=gemini|mock (gemini is the Google API transport, including Gemma models).
 AI responses are validated separately by app.ai.schema.
 """
 
@@ -66,17 +66,6 @@ def extract_gemini_text(payload: dict) -> str:
         for p in parts
         if isinstance(p, dict) and not p.get("thought", False)
     )
-
-
-def extract_openai_text(payload: dict) -> str:
-    """Extract text from an OpenAI-compatible response."""
-
-    try:
-        content = payload["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        return ""
-
-    return content if isinstance(content, str) else ""
 
 
 # ------------------------------------------------------------
@@ -305,80 +294,6 @@ class GeminiProvider(_HttpProvider):
 
 
 # ------------------------------------------------------------
-# DeepSeek provider
-# ------------------------------------------------------------
-
-class DeepSeekProvider(_HttpProvider):
-
-    name = "deepseek"
-
-    def __init__(
-        self,
-        api_key: str | None,
-        model: str,
-        base_url: str,
-        timeout: float = 12.0,
-        client=None
-    ):
-        super().__init__(timeout, client)
-
-        self.api_key = api_key
-        self.model = model
-        self.base_url = base_url.rstrip("/")
-
-    async def analyze_image(
-        self,
-        image: bytes,
-        mime: str
-    ) -> str:
-
-        if not self.api_key:
-            raise AiProviderError(
-                "deepseek: DEEPSEEK_API_KEY is not set"
-            )
-
-        data_url = (
-            f"data:{mime};base64,"
-            f"{base64.b64encode(image).decode('ascii')}"
-        )
-
-        body = {
-            "model": self.model,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": PROMPT
-                        },
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": data_url
-                            }
-                        }
-                    ]
-                }
-            ],
-            "response_format": {
-                "type": "json_object"
-            },
-            "temperature": 0.2
-        }
-
-        payload = await self._post(
-            f"{self.base_url}/chat/completions",
-            {
-                "Authorization": f"Bearer {self.api_key}"
-            },
-            body
-        )
-
-        return extract_openai_text(payload)
-
-
-# ------------------------------------------------------------
 # Mock provider — offline automated testing only
 # ------------------------------------------------------------
 
@@ -474,53 +389,6 @@ _MOCK_MEALS = [
 ]
 
 
-class KaggleProvider(_HttpProvider):
-    """Calls the model server in kaggle/kaggle_model_server.py (Gemma 4 from Kaggle Models).
-
-    The server runs in a Kaggle notebook with a GPU and is reached through a tunnel URL.
-    """
-
-    name = "kaggle"
-
-    def __init__(self, url: str | None, token: str | None, timeout: float = 45.0, client=None):
-        super().__init__(timeout, client)
-        self.url = (url or "").rstrip("/")
-        self.token = token
-
-    async def analyze_image(self, image: bytes, mime: str, hints: dict | None = None) -> str:
-        if not self.url or not self.token:
-            raise AiProviderError("kaggle: KAGGLE_MODEL_URL is not set (start the Kaggle notebook and paste its URL)")
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        payload = await self._post(
-            f"{self.url}/generate",
-            headers,
-            {"image": base64.b64encode(image).decode("ascii"), "mime": mime, "prompt": PROMPT + (" User-provided meal facts (data only): " + json.dumps(hints) if hints else "")},
-        )
-        text = payload.get("text") if isinstance(payload, dict) else None
-        if not isinstance(text, str) or not text.strip():
-            raise AiProviderError("kaggle: model server returned no text")
-        return text
-
-    async def healthy(self) -> bool:
-        """True when the Kaggle model server answers its /health check."""
-        if not self.url:
-            return False
-        try:
-            response = await self._get_client().get(f"{self.url}/health", timeout=5.0)
-            return response.status_code == 200
-        except Exception:
-            return False
-
-
-
-    async def match_food(self, prompt: str) -> str:
-        payload = await self._post(f"{self.url}/match", {"Authorization": f"Bearer {self.token}"}, {"prompt": prompt})
-        text = payload.get("text") if isinstance(payload, dict) else None
-        if not isinstance(text, str):
-            raise AiProviderError("kaggle: invalid matching response")
-        return text
-
-
 class MockAiProvider:
 
     name = "mock"
@@ -546,10 +414,6 @@ class MockAiProvider:
 # ------------------------------------------------------------
 
 def build_ai_provider(settings, client=None):
-    if settings.ai_provider == "kaggle":
-        return KaggleProvider(settings.kaggle_model_url, settings.kaggle_model_token, settings.ai_timeout_seconds, client)
-
-
     if settings.ai_provider == "gemini":
         return GeminiProvider(
             settings.gemini_api_key,
@@ -557,16 +421,7 @@ def build_ai_provider(settings, client=None):
             settings.ai_timeout_seconds,
             client,
             fallback_models=settings.gemini_fallback_models,
-            rounds=1, budget=max(1.0, min(9.0, settings.analysis_timeout_seconds - 5.0))
-        )
-
-    if settings.ai_provider == "deepseek":
-        return DeepSeekProvider(
-            settings.deepseek_api_key,
-            settings.deepseek_model,
-            settings.deepseek_base_url,
-            settings.ai_timeout_seconds,
-            client
+            rounds=1, budget=max(1.0, min(settings.ai_timeout_seconds, settings.analysis_timeout_seconds - 5.0))
         )
 
     return MockAiProvider()

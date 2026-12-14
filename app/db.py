@@ -1,3 +1,10 @@
+"""PostgreSQL meal history (FR-08): timestamp, image path, ingredient estimates and nutrition totals.
+
+Uses asyncpg (non-blocking access, as chosen in the proposal). Selected at start-up when the
+DATABASE_URL environment variable is set; otherwise the in-memory store in app/store.py is used.
+Every database failure is counted by the monitor and surfaces as StoreUnavailable (HTTP 503).
+"""
+
 import asyncio
 import json
 import logging

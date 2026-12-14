@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 from app import config
+from app.exceptions import StoreUnavailable
 from app.store import store, utc_now_iso
 
 router = APIRouter(prefix=config.API_PREFIX, tags=["System"])
@@ -15,7 +16,7 @@ router = APIRouter(prefix=config.API_PREFIX, tags=["System"])
 _TEMPLATE = Template((Path(__file__).resolve().parent.parent / "templates" / "greeting.html").read_text(encoding="utf-8"))
 
 
-def render_greeting() -> str:
+def render_greeting(meal_count) -> str:
     target_users = "\n".join(f"<li>{escape(u)}</li>" for u in config.TARGET_USERS)
     team = "\n".join(
         f'<div class="member"><strong>{escape(m["name"])}</strong>'
@@ -37,11 +38,15 @@ def render_greeting() -> str:
         team=team,
         endpoints=endpoints,
         version=escape(config.API_VERSION),
-        meal_count=store.count(),
+        meal_count=meal_count,
         server_time=utc_now_iso().replace("T", " ").rstrip("Z"),
     )
 
 
 @router.get("/greeting", response_class=HTMLResponse, summary="HTML greeting page")
 async def greeting():
-    return HTMLResponse(content=render_greeting(), media_type="text/html; charset=utf-8")
+    try:
+        meal_count = await store.count()
+    except StoreUnavailable:
+        meal_count = "unavailable"
+    return HTMLResponse(content=render_greeting(meal_count), media_type="text/html; charset=utf-8")
