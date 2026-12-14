@@ -18,8 +18,7 @@ class GeminiFoodMatcher:
 
     async def __call__(self, name, candidates, *, allow_queries=True):
         p = self.provider
-        is_kaggle = getattr(p, "name", "") == "kaggle"
-        if not is_kaggle and not p.api_key:
+        if not p.api_key:
             return {}
         data = {"ingredient": name, "candidates": [
             {"fdcId": c.fdc_id, "description": c.description, "dataType": c.data_type}
@@ -37,11 +36,8 @@ class GeminiFoodMatcher:
             json.dumps(data, ensure_ascii=True)
         )
         try:
-            async with asyncio.timeout(min(p.timeout, 8.0) if is_kaggle else 3.0):
+            async with asyncio.timeout(min(p.timeout, 3.0)):
                 async with self._slots:
-                    if is_kaggle:
-                        parsed = json.loads(await p.match_food(prompt))
-                        return parsed if isinstance(parsed, dict) else {}
                     result = await p._post(
                         f"https://generativelanguage.googleapis.com/v1beta/models/{p.model}:generateContent",
                         {"x-goog-api-key": p.api_key},

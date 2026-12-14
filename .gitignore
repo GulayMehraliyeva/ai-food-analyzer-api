@@ -35,3 +35,8 @@ alerts/
 alerts.log
 frontend/node_modules/
 frontend/dist/
+
+# Local evaluation and notifications
+alerts-inbox.sqlite3*
+photos/
+benchmark-*.json

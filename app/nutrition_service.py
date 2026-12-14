@@ -60,7 +60,7 @@ def _nutrient_value(nutrients: list, wanted: tuple, kcal_only: bool = False):
 
 # Normalize preparation synonyms without changing the nutritional values.
 _PREP = {"steamed": "cooked", "boiled": "cooked", "roasted": "cooked",
-         "baked": "cooked", "grilled": "cooked", "uncooked": "raw", "broiled": "cooked", "frozen": "frozen", "microwaved": "cooked", "patties": "patty",
+         "baked": "cooked", "grilled": "cooked", "uncooked": "raw", "broiled": "cooked", "frozen": "frozen", "microwaved": "cooked", "stewed": "cooked", "poached": "cooked", "patties": "patty",
          "dried": "dry", "beans": "bean", "potatoes": "potato", "creamy": "cream"}
 _STATE = {"cooked", "raw", "dry", "fried"}
 _EXTRAS = {"flour", "powder", "chips", "crackers", "soup", "bread", "juice", "mix", "dehydrated", "freeze", "babyfood", "cereal", "snack", "cake", "cookie",
@@ -115,11 +115,34 @@ def _canonical_food(name):
     return name
 
 
+def _preparation_compatible(name, description):
+    """Do not substitute a clearly different state, cooking method or squash variety."""
+    a, b = set(re.findall(r"[a-z]+", name.lower())), set(re.findall(r"[a-z]+", description.lower()))
+    wanted, actual = _tokens(name), _tokens(description)
+    produce = {"tomato", "cucumber", "onion", "pepper", "carrot", "lettuce", "spinach"}
+    if wanted & produce and "fresh" in a and not wanted & {"cooked", "fried"}:
+        if actual & {"cooked", "fried", "dry"} or "raw" not in actual:
+            return False
+    dry_heat = {"grilled", "roasted", "baked", "broiled"}
+    moist_heat = {"stewed", "boiled", "steamed", "poached"}
+    if (a & dry_heat and b & moist_heat) or (a & moist_heat and b & dry_heat):
+        return False
+    if "squash" in wanted:
+        varieties = {"spaghetti", "butternut", "acorn", "kabocha", "zucchini", "delicata", "hubbard"}
+        if (b & varieties) - a or (a & varieties) - b:
+            return False
+    return True
+
+
 def _match_score(query, description):
+    if not _preparation_compatible(query, description):
+        return None
     query = _canonical_food(query)
     wanted, actual = _tokens(query), _tokens(description)
     if not wanted or not actual:
         return None
+    if "fresh" in wanted and "raw" in actual and not wanted & {"cooked", "fried"}:
+        wanted = (wanted - {"fresh"}) | {"raw"}
     core = wanted - _STATE
     # Coleslaw is a prepared dish, not a raw vegetable. Generic coleslaw is
     # an approximate reference; reject explicitly incompatible dressings.
@@ -209,9 +232,9 @@ def query_variants(name: str) -> list[str]:
         candidates = ["chicken thigh cooked", "chicken thigh roasted", canonical, "chicken thigh"]
     elif {"chicken", "breast"} <= tokens and "cooked" in tokens:
         candidates = ["chicken breast cooked", canonical, "chicken breast roasted"]
-    if tokens == {"raw", "tomato"}:
+    if tokens in ({"raw", "tomato"}, {"fresh", "tomato"}):
         candidates += ["tomatoes raw", "tomatoes"]
-    if tokens == {"raw", "cucumber"}:
+    if tokens in ({"raw", "cucumber"}, {"fresh", "cucumber"}):
         candidates += ["cucumber raw", "cucumber"]
     # USDA descriptions often start with the food rather than its preparation.
     if _tokens(cleaned) & {"broccoli", "bean"} and "cooked" in _tokens(cleaned):
@@ -300,6 +323,8 @@ def semantic_compatible(name, description):
     """Hard vetoes before the AI sees a candidate. The AI can assess synonyms,
     but cannot override incompatible preparation, cuts, varieties or food forms.
     """
+    if not _preparation_compatible(name, description):
+        return False
     wanted, actual = _tokens(_canonical_food(name)), _tokens(description)
     if not actual or (actual & _EXTRAS) - wanted:
         return False
@@ -402,7 +427,7 @@ class UsdaNutritionProvider:
             raise NutritionUnavailable("The nutrition service is not configured (USDA_API_KEY is missing).")
         key = normalize_name(name)
         variants = query_variants(key)
-        criterion = key if _tokens(key) & _STATE else _query(key)
+        criterion = key if _tokens(key) & _STATE or "fresh" in key.split() else _query(key)
         collected = []
         semantic_records = []
         self.review_candidates.pop(key, None)
@@ -546,7 +571,7 @@ class NutritionService:
         import json
         if self.pool is not None and self.ttl_seconds > 0:
             try:
-                row = await self.pool.fetchrow("SELECT * FROM nutrition_cache_v6 WHERE cache_key=$1 AND expires_at>now()", key)
+                row = await self.pool.fetchrow("SELECT * FROM nutrition_cache_v7 WHERE cache_key=$1 AND expires_at>now()", key)
                 if row:
                     value = row["facts"]
                     value = json.loads(value) if isinstance(value, str) else value
@@ -563,7 +588,7 @@ class NutritionService:
             if self.pool is not None and isinstance(facts, UsdaFacts):
                 try:
                     value = dict(values=list(facts), fdcId=facts.fdc_id, description=facts.description, dataType=facts.data_type, score=facts.score)
-                    await self.pool.execute("INSERT INTO nutrition_cache_v6(cache_key,facts,expires_at) VALUES($1,$2::jsonb,now()+$3*interval '1 second') ON CONFLICT(cache_key) DO UPDATE SET facts=EXCLUDED.facts,expires_at=EXCLUDED.expires_at", key, value, float(self.ttl_seconds))
+                    await self.pool.execute("INSERT INTO nutrition_cache_v7(cache_key,facts,expires_at) VALUES($1,$2::jsonb,now()+$3*interval '1 second') ON CONFLICT(cache_key) DO UPDATE SET facts=EXCLUDED.facts,expires_at=EXCLUDED.expires_at", key, value, float(self.ttl_seconds))
                 except Exception:
                     logger.warning("Persistent nutrition cache write failed")
         return facts

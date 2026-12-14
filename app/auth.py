@@ -1,8 +1,12 @@
+import os
+import secrets
 from dataclasses import dataclass
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+import jwt
+from app import accounts
 from app.errors import ApiError, ErrorCode
 
 ROLE_USER = "user"
@@ -37,11 +41,11 @@ _WWW_AUTH = {"WWW-Authenticate": "Bearer"}
 
 bearer_scheme = HTTPBearer(
     auto_error=False,
-    description="Enter only the token: user-a-token, user-b-token or admin-token.",
+    description="Enter the JWT access token returned by /auth/login.",
 )
 
 
-def get_current_user(
+async def get_current_user(
     request: Request,
     _credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> User:
@@ -64,6 +68,18 @@ def get_current_user(
             headers=_WWW_AUTH,
         )
 
+    if os.getenv("FOOD_LIVE_MODE") == "true" or getattr(request.app.state, 'account_pool', None) is not None:
+        watchdog = os.getenv('WATCHDOG_TOKEN', '')
+        if request.url.path == '/api/v1/monitoring' and watchdog and secrets.compare_digest(watchdog, parts[1]):
+            return User('watchdog', 'Monitoring service', ROLE_ADMIN)
+        try:
+            claims = accounts.decode(parts[1])
+        except jwt.InvalidTokenError:
+            raise ApiError(401, ErrorCode.INVALID_TOKEN, 'The access token is invalid or has expired.', headers=_WWW_AUTH)
+        row = await accounts.query(request.app.state.account_pool, 'SELECT * FROM accounts WHERE id=$1', claims['sub'])
+        if row is None:
+            raise ApiError(401, ErrorCode.INVALID_TOKEN, 'Account no longer exists.', headers=_WWW_AUTH)
+        return User(row['id'], row['name'], row['role'])
     user_id = TOKENS.get(parts[1])
     if user_id is None:
         raise ApiError(401, ErrorCode.INVALID_TOKEN, "The access token is invalid or has expired.", headers=_WWW_AUTH)

@@ -6,16 +6,16 @@ field-level message.
 """
 
 import json
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import Request
 
 from app.auth import USERS
 from app.errors import ApiError, ErrorCode, validation_error
-from app.nutrition import is_known_ingredient, normalize_name
+from app.limits import MAX_GRAMS, MAX_INGREDIENTS, MEAL_STATUSES, MEAL_TYPES
+from app.nutrition import normalize_name
 
-MEAL_TYPES = ("breakfast", "lunch", "dinner", "snack")
-MEAL_STATUSES = ("analyzed", "unknown")
 SORT_OPTIONS = ("eatenAt", "-eatenAt", "calories", "-calories", "createdAt", "-createdAt")
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
@@ -24,9 +24,14 @@ REQUIRED_FIELDS = ("title", "mealType", "eatenAt", "imagePath", "ingredients")
 READ_ONLY_FIELDS = ("id", "status", "totals", "createdAt", "updatedAt")
 INGREDIENT_FIELDS = ("name", "grams", "confidence")
 
-MAX_INGREDIENTS = 10
-MAX_GRAMS = 2000
 MAX_PER_PAGE = 50
+
+def valid_owner(value):
+    if not isinstance(value,str): return False
+    if value in USERS: return True
+    try: return str(uuid.UUID(value)) == value
+    except ValueError: return False
+
 
 
 async def read_json_object(request: Request) -> dict:
@@ -119,7 +124,7 @@ def _check_eaten_at(body, errors):
     return parsed.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def _check_ingredients(body, errors):
+def _check_ingredients(body, errors, known_name=None):
     if "ingredients" not in body or body["ingredients"] is None:
         errors.append({"field": "ingredients", "message": "ingredients is required (use [] if the meal was not recognised)."})
         return None
@@ -148,7 +153,7 @@ def _check_ingredients(body, errors):
             errors.append({"field": f"{prefix}.name", "message": "name must be a string."})
         elif not (2 <= len(name.strip()) <= 50):
             errors.append({"field": f"{prefix}.name", "message": "name must contain between 2 and 50 characters."})
-        elif not is_known_ingredient(name):
+        elif known_name is not None and not known_name(name):
             errors.append({"field": f"{prefix}.name", "message": f"'{name.strip()}' was not found in the nutrition database."})
         elif normalize_name(name) in seen:
             errors.append({"field": f"{prefix}.name", "message": "Duplicate ingredient. Combine the grams into one entry."})
@@ -175,8 +180,13 @@ def _check_ingredients(body, errors):
     return clean if len(errors) == start else None
 
 
-def validate_meal_body(body: dict, *, is_create: bool) -> dict:
-    """Validate a POST or PUT body. Returns cleaned fields or raises 400 with all problems at once."""
+def validate_meal_body(body: dict, *, is_create: bool, known_name=None) -> dict:
+    """Validate a POST or PUT body. Returns cleaned fields or raises 400 with all problems at once.
+
+    `known_name(name) -> bool` is an optional synchronous check that an ingredient exists in the
+    nutrition source (only available for the built-in table). With USDA the existence check is done
+    afterwards by the router (see `app.routers.meals._lookup_facts`).
+    """
     errors = []
 
     for key in body:
@@ -193,15 +203,15 @@ def validate_meal_body(body: dict, *, is_create: bool) -> dict:
         "mealType": _check_meal_type(body, errors),
         "eatenAt": _check_eaten_at(body, errors),
         "imagePath": _check_image_path(body, errors),
-        "ingredients": _check_ingredients(body, errors),
+        "ingredients": _check_ingredients(body, errors, known_name),
         "notes": _check_string(body, "notes", errors, 0, 500, required=False),
     }
 
     owner_id = None
     if is_create and "ownerId" in body:
         owner_id = body["ownerId"]
-        if not isinstance(owner_id, str) or owner_id not in USERS:
-            errors.append({"field": "ownerId", "message": f"ownerId must be an existing user id: {', '.join(USERS)}."})
+        if not valid_owner(owner_id):
+            errors.append({"field": "ownerId", "message": "ownerId must be a valid account identifier."})
             owner_id = None
 
     if errors:
@@ -243,8 +253,8 @@ def validate_list_query(page, per_page, meal_type, status, owner_id, sort) -> di
         errors.append({"field": "mealType", "message": f"mealType must be one of: {', '.join(MEAL_TYPES)}."})
     if status is not None and status not in MEAL_STATUSES:
         errors.append({"field": "status", "message": f"status must be one of: {', '.join(MEAL_STATUSES)}."})
-    if owner_id is not None and owner_id not in USERS:
-        errors.append({"field": "ownerId", "message": f"ownerId must be an existing user id: {', '.join(USERS)}."})
+    if owner_id is not None and not valid_owner(owner_id):
+        errors.append({"field": "ownerId", "message": "ownerId must be a valid account identifier."})
     if result["sort"] not in SORT_OPTIONS:
         errors.append({"field": "sort", "message": f"sort must be one of: {', '.join(SORT_OPTIONS)}."})
     if errors:
