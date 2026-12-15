@@ -1,0 +1,96 @@
+# Whole system: PostgreSQL + FastAPI backend + React frontend (nginx) + watchdog + notification inbox.
+#   docker compose up --build
+# Frontend: http://localhost:8080   API docs: http://localhost:8000/docs   Greeting: http://localhost:8000/api/v1/greeting
+# Settings come from a .env file next to this one (copy .env.example); every value has a safe default.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: food
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python setup_env.py}
+      POSTGRES_DB: food
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U food -d food"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://food:${POSTGRES_PASSWORD:?Run python setup_env.py}@db:5432/food
+      SEED_DEMO_DATA: "false"
+      AI_PROVIDER: ${AI_PROVIDER:-gemini}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-60}
+      ANALYSIS_TIMEOUT_SECONDS: ${ANALYSIS_TIMEOUT_SECONDS:-120}
+      USDA_TIMEOUT_SECONDS: ${USDA_TIMEOUT_SECONDS:-4}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemma-4-26b-a4b-it}
+      GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-}
+      NUTRITION_PROVIDER: usda
+      USDA_API_KEY: ${USDA_API_KEY:?Set USDA_API_KEY in .env}
+      NUTRITION_CACHE_TTL_SECONDS: ${NUTRITION_CACHE_TTL_SECONDS:-86400}
+      FOOD_LIVE_MODE: "true"
+      JWT_SECRET: ${JWT_SECRET:?Run python setup_env.py}
+      WATCHDOG_TOKEN: ${WATCHDOG_TOKEN:?Run python setup_env.py}
+      SAVED_MEAL_ALERT_THRESHOLD: ${SAVED_MEAL_ALERT_THRESHOLD:-30}
+      UPLOAD_DIR: /srv/uploads
+    volumes:
+      - uploads:/srv/uploads
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; assert json.load(urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3))['data']['status']=='ok'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  watchdog:
+    build: .
+    command: ["python", "scripts/watchdog.py"]
+    environment:
+      WATCHDOG_BASE_URL: http://backend:8000/api/v1
+      WATCHDOG_TOKEN: ${WATCHDOG_TOKEN:?Run python setup_env.py}
+      ALERT_LOG_FILE: /srv/alerts/alerts.log
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_INBOX_URL: http://notification:8090/notify
+      WATCHDOG_INTERVAL: ${WATCHDOG_INTERVAL:-10}
+    volumes:
+      - ./alerts:/srv/alerts
+    depends_on:
+      - backend
+      - notification
+
+  notification:
+    build: .
+    command: ["uvicorn", "scripts.notification_inbox:app", "--host", "0.0.0.0", "--port", "8090"]
+    environment:
+      WATCHDOG_TOKEN: ${WATCHDOG_TOKEN:?Run python setup_env.py}
+      ALERT_INBOX_FILE: /srv/alerts/inbox.sqlite3
+    volumes:
+      - notification_data:/srv/alerts
+    ports:
+      - "127.0.0.1:8081:8090"
+
+volumes:
+  pgdata:
+  uploads:
+  notification_data:
