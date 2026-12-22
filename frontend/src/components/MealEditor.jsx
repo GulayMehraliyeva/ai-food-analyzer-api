@@ -48,9 +48,9 @@ export default function MealEditor({ meal, token, onSaved, onCancel }) {
           />
           <input
             type="number"
-            min="1"
+            min="0"
             max="2000"
-            step="1"
+            step="any"
             value={row.grams}
             onChange={(e) => change(index, "grams", e.target.value)}
             aria-label={`Ingredient ${index + 1} grams`}

@@ -1,3 +1,4 @@
+import Business from './Business.jsx';
 import { useEffect, useState } from 'react';
 import { getAdminOverview, listAdminUsers, setAdminUserStatus } from '../api.js';
 import { formatDate } from '../utils.js';
@@ -5,7 +6,7 @@ import ErrorBanner from './ErrorBanner.jsx';
 import HistoryPage from './HistoryPage.jsx';
 import SystemMonitoring from './SystemMonitoring.jsx';
 
-const SECTIONS = [['overview', 'Overview'], ['users', 'Users'], ['meals', 'Meals'], ['monitoring', 'Monitoring']];
+const SECTIONS = [['overview', 'Overview'], ['business', 'Business analytics'], ['users', 'Users'], ['meals', 'Meals'], ['monitoring', 'Monitoring']];
 
 function Overview({token, onNavigate}) {
   const [data, setData] = useState(null);
@@ -30,6 +31,7 @@ function Overview({token, onNavigate}) {
     {error && <ErrorBanner error={error}/>}
     {!data && !error && <p role="status">Loading overview…</p>}
     {data && <div className="admin-stat-grid">{metrics.map(([label,value]) => <div className="admin-stat" key={label}><span>{label}</span><strong>{value.toLocaleString()}</strong></div>)}</div>}
+    <button className="product-entry" onClick={()=>onNavigate("business")}><b>Explore business analytics →</b> Daily activity, repeat use and nutrition coverage</button>
     <div className="admin-quick-grid">
       <button className="admin-quick" onClick={() => onNavigate('users')}><strong>Manage accounts</strong><span>Search users and manage access</span></button>
       <button className="admin-quick" onClick={() => onNavigate('meals')}><strong>Review saved meals</strong><span>Inspect and correct meal records</span></button>
@@ -104,11 +106,12 @@ export default function AdminPage({token, account}) {
     <aside className="card admin-sidebar">
       <span className="eyebrow">Restricted access</span><h2>Admin panel</h2><p className="muted small">Signed in as {account.name}</p>
       <nav aria-label="Administration sections">{SECTIONS.map(([key,label])=><button key={key} type="button" className={section===key?'admin-nav active':'admin-nav'} aria-current={section===key?'page':undefined} onClick={()=>navigate(key)}>{label}</button>)}</nav>
-      <a className="admin-inbox-link" href="http://localhost:8081" target="_blank" rel="noopener noreferrer">Notification inbox ↗</a>
+      <a className="admin-inbox-link" href="http://localhost:8081" target="_blank" rel="noopener noreferrer">Notification inbox <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.8" fill="none"><path d="M3 13L13 3M4 3h9v9"/></svg></a>
       <p className="muted small">Independent operations service</p>
     </aside>
     <div className="admin-main">
       {section==='overview' && <Overview token={token} onNavigate={navigate}/>}
+      {section==='business' && <Business token={token}/>}
       {section==='users' && <Users token={token} account={account} onViewMeals={user=>{setOwner(user);setSection('meals');}}/>}
       {section==='meals' && <HistoryPage key={owner?.id || 'all'} token={token} isAdmin ownerId={owner?.id} ownerLabel={owner?.name} onClearOwner={()=>setOwner(null)}/>}
       {section==='monitoring' && <SystemMonitoring token={token}/>}

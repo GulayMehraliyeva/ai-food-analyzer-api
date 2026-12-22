@@ -21,7 +21,7 @@ function percent(share) {
   return Math.round(share * 100) + "%";
 }
 
-export default function PlateShare({ items }) {
+export default function PlateShare({ items, inspect }) {
   const [energy, setEnergy] = useState(false);
   const rows = compareIngredients(items);
   if (!rows.length) return null;
@@ -46,7 +46,7 @@ export default function PlateShare({ items }) {
           const share = energy ? row.energyShare : row.massShare;
           return (
             <li key={index}>
-              <span className="share-name">{row.name}</span>
+              <button type="button" className="share-name" aria-haspopup="dialog" onClick={()=>inspect(index)}>{row.name}</button>
               <span className="share-track" aria-hidden="true"><i style={{transform: `scaleX(${share})`}} /></span>
               <span className="share-amount">{formatNumber(energy ? row.calories : row.grams)} {energy ? "kcal" : "g"}</span>
               <strong>{percent(share)}</strong>
@@ -54,7 +54,7 @@ export default function PlateShare({ items }) {
           );
         })}
       </ul>
-      {highlight.energyShare - highlight.massShare >= .05 && (
+      {energy && highlight.energyShare - highlight.massShare >= .05 && (
         <p className="share-fact">
           <strong>{highlight.name}</strong> accounts for {percent(highlight.massShare)} of the weight
           and {percent(highlight.energyShare)} of the calories.
