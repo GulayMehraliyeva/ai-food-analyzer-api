@@ -1,0 +1,45 @@
+.plate-share {
+  --bar: #167653;
+  color: var(--ink);
+  padding-block: 1.25rem;
+  margin-block: .5rem;
+  border-block: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.plate-share[data-energy="true"] { --bar: #c5551d }
+[data-theme="dark"] .plate-share { --bar: #a6df9d }
+[data-theme="dark"] .plate-share[data-energy="true"] { --bar: #ffae70 }
+.share-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.65rem }
+.share-top h3 { font: 520 1.6rem/1.15 Fraunces,Georgia,serif; margin:0; letter-spacing:-.03em }
+.share-options { display:flex; max-width:100%; border-radius:11px; padding:3px; background:var(--tint) }
+.share-options button {
+  cursor:pointer; font:inherit; transition:none; color:var(--muted); border:none; min-height:40px;
+  padding:5px 16px; border-radius:8px; font-weight:650; background:transparent; font-size:.93rem;
+}
+.share-options button[aria-pressed=true] { background:var(--action); color:var(--on) }
+.share-options button[aria-pressed=false]:hover { color:var(--ink) }
+.share-options button:focus-visible { outline:3px solid var(--focus); outline-offset:2px; z-index:1 }
+.share-sub { font-size:.93rem; margin:.45rem 0 .85rem; color:var(--muted) }
+.plate-share ul { list-style:none; padding:0; margin:0 }
+.plate-share li {
+  display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) minmax(6.6em,auto) 3.4em;
+  align-items:center; gap:.75em; padding:.4em 0;
+}
+.share-name,.share-fact strong { font-weight:650 }
+.share-name::first-letter,.share-fact::first-letter { text-transform:uppercase }
+.share-track { display:block; background:var(--line); height:12px; border-radius:4px; overflow:hidden }
+.share-track i { display:block; background:var(--bar); width:100%; height:100%; transform-origin:left }
+.share-amount,.plate-share li strong { text-align:right }
+.share-amount { color:var(--muted) }
+.share-fact { margin:1rem 0 0; color:var(--ink); font-size:1rem; line-height:1.5 }
+@media (prefers-reduced-motion:no-preference) {
+  .share-track i { transition:transform 420ms cubic-bezier(.18,.8,.22,1),background-color 240ms }
+
+}
+@container (max-width:540px) {
+  .plate-share li { grid-template-columns:minmax(0,1fr) minmax(0,6em) 3em; gap:.25rem .4rem; font-size:.96rem }
+  .share-track { grid-row:2; grid-column:1/-1; height:9px }
+  .share-options button { padding-inline:12px }
+}

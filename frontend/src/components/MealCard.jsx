@@ -1,3 +1,4 @@
+import PlateShare from "./PlateShare.jsx";
 import { useState } from "react";
 import { deleteMeal } from "../api.js";
 import { formatDate, formatNumber } from "../utils.js";
@@ -26,7 +27,7 @@ export default function MealCard({ meal, token, localPreview, onChange, onDelete
   const unknown = meal.status === "unknown";
 
   async function remove() {
-    if (!window.confirm(`Delete "${meal.title}" from your history?`)) return;
+    if (!window.confirm(`Delete "${meal.title}" from the saved meal history?`)) return;
     setBusy(true);
     try {
       await deleteMeal(token, meal.id);
@@ -67,6 +68,7 @@ export default function MealCard({ meal, token, localPreview, onChange, onDelete
 
       {open && (
         <>
+          {!unknown && !editing && <PlateShare items={meal.ingredients} />}
           {unknown ? (
             <div className="banner info">
               We could not identify this meal, so no nutrition was calculated. Try a clearer photo, or add the ingredients yourself with

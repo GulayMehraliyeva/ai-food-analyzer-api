@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { analyzeMeal } from "../api.js";
 import { validateImageFile } from "../utils.js";
 import ErrorBanner from "./ErrorBanner.jsx";
+import { Fruit } from "./Art.jsx";
 import MealCard from "./MealCard.jsx";
 
 const MEAL_TYPES = ["", "breakfast", "lunch", "dinner", "snack"];
@@ -19,6 +20,14 @@ export default function AnalyzePage({ token, onAnalyzed }) {
   const [error, setError] = useState(null);
   const [meal, setMeal] = useState(null);
   const [elapsed, setElapsed] = useState(0);
+  const resultRef = useRef(null);
+  useEffect(() => {
+    if (state === "idle" && !error) return;
+    const panel = resultRef.current;
+    if (panel && (panel.getBoundingClientRect().top < 0 || window.matchMedia?.("(max-width:900px)").matches)) {
+      panel.scrollIntoView({ block: "start" });
+    }
+  }, [state, error]);
   const cameraRef = useRef(null);
   const fileRef = useRef(null);
 
@@ -54,6 +63,7 @@ export default function AnalyzePage({ token, onAnalyzed }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (state === "loading") return;
     const problem = validateImageFile(file);
     if (problem) return setError({ message: problem });
     setError(null);
@@ -92,7 +102,12 @@ export default function AnalyzePage({ token, onAnalyzed }) {
           {preview ? (
             <img src={preview} alt="Selected meal" />
           ) : (
-            <span>No photo selected yet</span>
+            <button type="button" className="pick-first" onClick={() => fileRef.current?.click()}>
+              <svg viewBox="0 0 32 32" width="34" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+                <rect x="3" y="4" width="26" height="24" rx="4"/><circle cx="12" cy="12" r="3"/><path d="m4 24 6-5 5 4 7-8 7 7"/>
+              </svg>
+              Choose a meal photo
+            </button>
           )}
         </div>
 
@@ -143,12 +158,13 @@ export default function AnalyzePage({ token, onAnalyzed }) {
         )}
       </form>
 
-      <div className="result">
+      <div ref={resultRef} className="result">
         {state === "loading" && (
-          <div className="card loading" role="status" aria-live="polite">
-            <div className="spinner" aria-hidden="true" />
+          <div className="card loading" role="status">
+            <div className="photo-scan" aria-hidden="true">{preview && <img src={preview} alt="" />}<i /></div>
             <h2>Analyzing your meal...</h2>
-            <p className="muted">Recognising ingredients and looking up nutrition facts. Elapsed: {elapsed}s.</p>
+            <p className="muted" aria-live="off">{elapsed}s elapsed</p>
+            <p className="scan-tip">Hidden oils and sauces can affect the estimate. You can adjust the ingredients afterward.</p>
           </div>
         )}
         {error && <ErrorBanner error={error} onClose={() => setError(null)} />}
@@ -157,8 +173,11 @@ export default function AnalyzePage({ token, onAnalyzed }) {
         )}
         {!meal && !error && state !== "loading" && (
           <div className="card placeholder">
-            <h2>Your result appears here</h2>
-            <p className="muted">Calories, protein, carbs and fat for every ingredient and for the whole meal.</p>
+            <div className="still-preview"><Fruit /></div>
+            <h2>{file ? "Ready to analyze" : "What’s on your plate?"}</h2>
+            <p className="muted">{file
+              ? "Add any ingredients hidden in the photo, then choose Analyze meal."
+              : "Choose a photo to estimate calories, protein, carbs and fat. You can correct each portion afterward."}</p>
           </div>
         )}
       </div>
