@@ -24,8 +24,8 @@ export default function AnalyzePage({ token, onAnalyzed }) {
   useEffect(() => {
     if (state === "idle" && !error) return;
     const panel = resultRef.current;
-    if (panel && (panel.getBoundingClientRect().top < 0 || window.matchMedia?.("(max-width:900px)").matches)) {
-      panel.scrollIntoView({ block: "start" });
+    if (panel && (state==="done" || panel.getBoundingClientRect().top < 0 || window.matchMedia?.("(max-width:900px)").matches)) {
+      (state==="done" ? panel.parentElement : panel).scrollIntoView({ block: "start" });
     }
   }, [state, error]);
   const cameraRef = useRef(null);
@@ -93,8 +93,9 @@ export default function AnalyzePage({ token, onAnalyzed }) {
   }
 
   return (
-    <section className="analyze">
-      <form className="card upload" onSubmit={submit}>
+    <section className={meal?"analyze complete":"analyze"}>
+      {meal && <div className="line follow"><span className="muted">Saved to meal history</span><button type="button" className="secondary small" onClick={reset}>+ New analysis</button></div>}
+      <form hidden={!!meal} className="card upload" onSubmit={submit}>
         <h2>Upload a meal photo</h2>
         <p className="muted">JPEG or PNG, up to 5 MB. On a phone you can take the photo directly.</p>
 

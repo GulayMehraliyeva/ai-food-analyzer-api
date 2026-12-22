@@ -72,15 +72,13 @@ export default function App() {
           <span className={`status status-${health.state}`} title={health.storage || ""}>
             <i /> {statusText}
           </span>
-          {account && <><span className="muted">{account.name} · {account.role}</span><button className="secondary" onClick={signOut}>Sign out</button></>}
+          {account && <><span className="muted">{account.name}</span><button className="secondary" onClick={signOut}>Sign out</button></>}
         </div>
       </header>
 
       {health.ai === "mock" && (
         <div className="notice notice-warn" role="status">
-          <strong>Offline test mode:</strong> the server has no AI key, so it does <em>not</em> look at your photo and
-          returns made-up ingredients. Set <code>GEMINI_API_KEY</code> and <code>GEMINI_MODEL</code> in <code>.env</code> and
-          restart for real analysis.
+          <strong>Sample results only.</strong> Photo analysis is unavailable. The ingredients shown are examples and do not come from your photo.
         </div>
       )}
 
@@ -97,7 +95,7 @@ export default function App() {
       </nav>
 
       <main>
-        {page === "dashboard" ? <Dashboard token={token} onAnalyze={()=>setPage("analyze")} onHistory={()=>setPage("history")}/> : page === "admin" && account.role === "admin" ? <AdminPage key={account.id} token={token} account={account}/> : page === "analyze" ? (
+        {page === "dashboard" ? <Dashboard userId={account.id} key={account.id} token={token} onAnalyze={()=>setPage("analyze")} onHistory={()=>setPage("history")}/> : page === "admin" && account.role === "admin" ? <AdminPage key={account.id} token={token} account={account}/> : page === "analyze" ? (
           <AnalyzePage key={token} token={token} onAnalyzed={() => setHistoryVersion((v) => v + 1)} />
         ) : (
           <HistoryPage key={`${token}-${historyVersion}`} token={token} ownerId={account.role === "admin" ? account.id : undefined} />
@@ -105,7 +103,7 @@ export default function App() {
       </main>
 
       </>}
-      <footer>CSCI 3509 &middot; Group 5 &middot; Nutrition estimates are approximate.</footer>
+      <footer>Nutrition estimates are approximate.</footer>
     </div>
   );
 }

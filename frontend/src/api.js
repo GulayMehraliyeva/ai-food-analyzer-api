@@ -65,10 +65,10 @@ export async function analyzeMeal(token, file, { title, mealType, notes, totalWe
   return (await parse(await request("/analyze", { method: "POST", token, form }))).data;
 }
 
-export async function listMeals(token, { page = 1, perPage = 10, search, mealType, status, start, end, ownerId } = {}) {
+export async function listMeals(token, { page = 1, perPage = 10, search, mealType, status, start, end, ownerId, signal } = {}) {
   const query=new URLSearchParams({page,perPage,sort:"-eatenAt"});
   for(const [key,value] of Object.entries({search,mealType,status,start,end,ownerId})) if(value) query.set(key,value);
-  const payload = await parse(await request(`/meals?${query}`, { token }));
+  const payload = await parse(await request(`/meals?${query}`, { token, signal }));
   return { meals: payload.data, meta: payload.meta };
 }
 
