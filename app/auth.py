@@ -77,8 +77,8 @@ async def get_current_user(
         except jwt.InvalidTokenError:
             raise ApiError(401, ErrorCode.INVALID_TOKEN, 'The access token is invalid or has expired.', headers=_WWW_AUTH)
         row = await accounts.query(request.app.state.account_pool, 'SELECT * FROM accounts WHERE id=$1', claims['sub'])
-        if row is None:
-            raise ApiError(401, ErrorCode.INVALID_TOKEN, 'Account no longer exists.', headers=_WWW_AUTH)
+        if row is None or not row.get('is_active', True):
+            raise ApiError(401, ErrorCode.INVALID_TOKEN, 'Account is unavailable or has been suspended.', headers=_WWW_AUTH)
         return User(row['id'], row['name'], row['role'])
     user_id = TOKENS.get(parts[1])
     if user_id is None:

@@ -11,7 +11,7 @@ from app.config import API_PREFIX, PROJECT_NAME
 from app.errors import register_exception_handlers
 from app.monitoring import monitor
 from app.routers import accounts as auth_routes
-from app.routers import analyze, greeting, health, meals, monitoring
+from app.routers import admin, analyze, greeting, health, meals, monitoring
 from app.services import services
 from app.store import MemoryMealStore, store
 
@@ -86,7 +86,7 @@ async def count_requests(request: Request, call_next):
         monitor.record_request(500)
         raise
     response.headers["X-Content-Type-Options"] = "nosniff"
-    if request.url.path.startswith(API_PREFIX + "/auth") or request.url.path.startswith(API_PREFIX + "/meals") or request.url.path.startswith(API_PREFIX + "/analysis-drafts") or request.url.path in (API_PREFIX + "/analyze", API_PREFIX + "/monitoring"):
+    if request.url.path.startswith(API_PREFIX + "/admin") or request.url.path.startswith(API_PREFIX + "/auth") or request.url.path.startswith(API_PREFIX + "/meals") or request.url.path.startswith(API_PREFIX + "/analysis-drafts") or request.url.path in (API_PREFIX + "/analyze", API_PREFIX + "/monitoring"):
         response.headers["Cache-Control"] = "no-store"
     monitor.record_request(response.status_code)
     return response
@@ -94,6 +94,7 @@ async def count_requests(request: Request, call_next):
 
 register_exception_handlers(app)
 app.include_router(auth_routes.router)
+app.include_router(admin.router)
 app.include_router(greeting.router)
 app.include_router(health.router)
 app.include_router(monitoring.router)

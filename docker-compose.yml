@@ -12,6 +12,8 @@ services:
       POSTGRES_DB: food
     volumes:
       - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5434:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U food -d food"]
       interval: 5s

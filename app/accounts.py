@@ -18,7 +18,9 @@ TTL = 3600
 SCHEMA = '''CREATE TABLE IF NOT EXISTS accounts (
  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
  password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','admin')),
- created_at TIMESTAMPTZ NOT NULL DEFAULT now());'''
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ is_active BOOLEAN NOT NULL DEFAULT TRUE);
+ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;'''
 
 def secret():
     value = os.environ.get('JWT_SECRET','')
@@ -68,6 +70,6 @@ async def authenticate(pool,email,password):
         valid=await asyncio.to_thread(hasher.verify,row['password_hash'] if row else DUMMY_HASH,password)
     except VerificationError:
         valid=False
-    if not row or not valid:
+    if not row or not valid or not row.get('is_active', True):
         raise ApiError(401,ErrorCode.UNAUTHORIZED,'Incorrect email or password.')
     return row

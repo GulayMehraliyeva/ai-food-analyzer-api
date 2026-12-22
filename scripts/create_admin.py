@@ -2,8 +2,19 @@
 import asyncio
 import getpass
 import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
 from app import accounts, db
 from app.errors import ApiError
+
+
+
+
+
 
 async def main():
     email=input('Admin email: ')
