@@ -2,19 +2,23 @@
 
 Photo-based meal analysis and nutrition tracking. The application identifies visible ingredients, estimates edible portion weights, obtains nutrition from USDA FoodData Central wherever a suitable record exists, and uses explicitly labelled AI estimates for unmatched ingredients when valid estimates are available. It automatically calculates and saves the meal. Photo-derived values are approximate, not medical measurements.
 
+## Using the meal tracker
+
+Set a daily goal on Dashboard. This preference is saved per account in the current browser. From a saved meal, open Details to inspect its photo and Nutrition sources. For eligible meals, switch between Weight and Calories, then select an ingredient or Advanced stats. After saving an ingredient edit, Compare changes displays the last recalculation in the current view.
+
 ## Architecture
 
 ```text
 Browser (React, http://localhost:8080)
   -> FastAPI (http://localhost:8000)
-       -> Google Gemini API transport -> Gemma 4 26B A4B IT
+       -> Google Gemini API -> configured image model
        -> USDA FoodData Central -> compatible per-100-g nutrition
        -> PostgreSQL -> accounts, meal history, source snapshots and cache
   <- saved meal, totals and ingredient source labels
 Watchdog -> health/monitoring -> independent notification inbox (http://localhost:8081)
 ```
 
-The pretrained open-weight Gemma model is executed by Google's hosted API, not on our laptop. `AI_PROVIDER=gemini` names the API transport; `GEMINI_MODEL=gemma-4-26b-a4b-it` selects the actual model. No notebook, tunnel, local GPU or downloaded model weights are required. Network access, a valid Google API key with model access, and a USDA key are required for live analysis. API quotas and model availability may change. A configured backup model is optional; none is enabled by default.
+The backend calls Google's hosted API. The model is selected by `GEMINI_MODEL`. A fresh setup reads the template in `.env.example`. Existing private configuration may differ. Compose defaults to `gemma-4-26b-a4b-it` if the model variable is empty or unset. Check the running backend's configuration and verify access using a real image. Listing a fallback does not guarantee it is available for your key.
 
 ## Features
 
@@ -25,6 +29,26 @@ The pretrained open-weight Gemma model is executed by Google's hosted API, not o
 - Personal dashboard, searchable history, ingredient editing, recalculation and deletion. Weight-only edits reuse stored nutrition snapshots.
 - Dedicated admin panel: persistent account and meal overview, searchable account management, reversible suspension/reactivation, all-user meal management, system monitoring and a link to the separate alert inbox.
 - PostgreSQL constraints and persistence, 24-hour nutrition cache, operational metrics and a separate alert inbox.
+
+## Quick start on macOS
+
+From the repository root, with Docker Desktop running, use the following commands for a fresh installation. Keep your existing private configuration when upgrading.
+
+```sh
+test -f .env || python3 setup_env.py
+open -e .env
+```
+
+Set the Google and USDA keys privately. Verify the primary and optional fallback model names against your account. Save the file, then run the following commands.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+open http://localhost:8080
+```
+
+Create an account through the website. To add an administrator with a different email address, run `docker compose exec backend python -m scripts.create_admin`. Never commit private configuration. For local tests run `docker compose exec frontend nginx -t` to check nginx and use the offline test commands below for application code.
 
 ## Setup from scratch (Windows / PowerShell)
 
@@ -41,8 +65,8 @@ Requirements: Docker Desktop running in Linux-container mode, Docker Compose v2,
 
    ```dotenv
    AI_PROVIDER=gemini
-   GEMINI_MODEL=gemma-4-26b-a4b-it
-   GEMINI_FALLBACK_MODELS=
+   GEMINI_MODEL=gemini-3.1-flash-lite
+   GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite
    AI_TIMEOUT_SECONDS=60
    USDA_TIMEOUT_SECONDS=4
    ANALYSIS_TIMEOUT_SECONDS=120
@@ -65,13 +89,11 @@ Requirements: Docker Desktop running in Linux-container mode, Docker Compose v2,
    docker compose exec backend python -m scripts.create_admin
    ```
 
-   Open the website in another browser profile and sign in using that admin email/password. The Admin panel opens on sign-in. Its Overview, Users, Meals and Monitoring sections are available only to administrators; the separate received-alert inbox is at http://localhost:8081. See [Admin panel guide](docs/ADMIN_PANEL.md).
+   Open the website in another browser profile and sign in using that admin email/password. The Admin panel opens on sign-in. Its Overview, Business analytics, Users, Meals and Monitoring sections are available only to administrators; the separate received-alert inbox is at http://localhost:8081. See [Admin panel guide](docs/ADMIN_PANEL.md).
 
 ### Upgrade an existing installation without losing data
 
-Stop the old stack with `docker compose stop`. Back up your existing source folder and `.env` privately. Keep the same Compose project name and existing named volumes: `pgdata`, `uploads`, and `notification_data`. The supplied ZIP uses the previous folder name `AI-Food-Analyzer-GitHub-Ready` for this reason. Replace the source with the cleaned version in that same path (do not merge stale files into it). Copy your existing `.env` into the new source folder and run `python setup_env.py --final-defaults`. This normalizes duplicate settings, removes unused provider configuration and preserves the existing database password and private keys. Rebuild with `docker compose up -d --build --force-recreate`.
-
-If you use a different folder, explicitly use the original Compose project name consistently (for example `docker compose -p ai-food-analyzer-github-ready up -d --build`) so that Compose attaches the same volumes. Do not run two stacks using the same ports simultaneously. Never use `docker compose down -v` or volume pruning for an upgrade. Previously exposed secrets should be rotated; update the database user's password inside PostgreSQL and `.env` together, not just the environment variable. New database passwords should be URL-safe. Changing the JWT signing secret requires users to sign in again.
+Keep the same Compose project name, volumes and private settings for upgrades. Back up the existing database and configuration first. Use `docker compose ls -a` to confirm the project. Rebuild only the frontend for these UI changes with `docker compose up -d --build --no-deps frontend` on an existing compatible backend. A separate project name creates separate default volumes. Two stacks cannot share the same published ports.
 
 On startup, the accounts schema adds an `is_active` column if missing, with `TRUE` as the default for existing accounts. No data reset is necessary.
 
@@ -80,7 +102,7 @@ The matching cache uses a new table version to avoid reusing incompatible old ma
 ## Analysis workflow
 
 1. Authenticate the user and validate the uploaded photo. Optimize the image and strip metadata before external inference.
-2. Send the photo to hosted Gemma with instructions to identify visible foods, realistic edible weights, confidence, portion uncertainty and possible per-100-g fallback estimates.
+2. Send the photo to the configured hosted model with instructions to identify visible foods, realistic edible weights, confidence, portion uncertainty and possible per-100-g fallback estimates.
 3. Parse and validate the structured JSON. No food recognized yields an unknown record with no calculated nutrition. Invalid responses and upstream failures produce controlled errors.
 4. For each ingredient, search USDA, rank compatible records and optionally use bounded model-assisted candidate selection or search expansion. The model cannot invent a USDA FDC ID. Reject incompatible preparation/food forms; prefer an appropriate generic record rather than a different specific food.
 5. For unmatched ingredients, automatically use the initial AI estimate if it passes nutritional validation. Do not silently substitute AI for a USDA service outage. If neither source is usable, fail safely rather than present incomplete totals as complete.
@@ -141,7 +163,7 @@ This records latency, errors, verified saved meals and source coverage. For refe
 | `tests/` | Offline regression suite |
 | `evaluation/` | Reference data template |
 | `postman/` | Live API request collection |
-| `docs/` | API, use cases, evaluation, demonstration, rubric and disclosure |
+| `docs/` | API, use cases, evaluation, administration and disclosure |
 
 ## Troubleshooting
 
@@ -153,6 +175,6 @@ This records latency, errors, verified saved meals and source coverage. For refe
 
 ## Submission documentation
 
-[Use cases](docs/USE_CASES.md) · [API](docs/API.md) · [Monitoring](docs/MONITORING_RUNBOOK.md) · [Evaluation](docs/ACCURACY_EVALUATION.md) · [Demo plan](docs/DEMO_PLAN.md) · [Rubric checklist](docs/RUBRIC_CHECKLIST.md) · [AI-use disclosure](docs/AI_USE_DISCLOSURE.md)
+[Use cases](docs/USE_CASES.md) · [API](docs/API.md) · [Monitoring](docs/MONITORING_RUNBOOK.md) · [Evaluation](docs/ACCURACY_EVALUATION.md) · [Administrator panel](docs/ADMIN_PANEL.md) · [AI-use disclosure](docs/AI_USE_DISCLOSURE.md)
 
 Known limitations: photo-only weight estimation is approximate; similar food varieties and preparation may be hard to distinguish; AI nutrition estimates are unverified; compatible USDA records can still differ from the actual recipe. API availability and quota affect latency. The hosted model is pretrained, not trained by the team. The system is intended for local academic demonstration, not public production deployment or medical advice.

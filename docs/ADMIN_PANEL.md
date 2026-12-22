@@ -12,6 +12,15 @@ docker compose exec backend python -m scripts.create_admin
 
 Enter a new email address that is not already registered, a display name and a private password of at least 12 characters; enter it again to confirm. There is no built-in live admin password. A previously created administrator can keep using their existing account. Public registration always creates a regular user.
 
+## Business analytics
+
+Open Admin panel → Business analytics, choose 7, 14 or 30 days and select a bar to inspect that day. Refresh after saving a new meal. Periods use the saved meal date in browser local time, including today. Admin meals count. Failed requests and deleted records are absent.
+
+- Nutrition coverage divides analyzed meals by saved meals. It cannot measure AI accuracy or upload success.
+- Repeat use counts accounts with analyzed meals on at least two distinct dates divided by accounts with any analyzed meal in the period.
+- USDA only requires all ingredients to be USDA-backed. Includes AI estimates requires at least one AI nutrition estimate. Both use analyzed meals as the denominator. Incomplete records can leave these shares below 100% combined.
+- This view aggregates up to 500 records in the browser. Choose a shorter period if prompted. Monitoring remains separate and reflects operational counters.
+
 ## Sections
 
 - **Overview:** persistent counts of registered, active and suspended accounts, administrators, saved/analyzed/unknown meals, and meals containing at least one AI-estimated ingredient. Refresh reads the database again. These are not the rolling counters in Monitoring.
