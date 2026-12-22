@@ -65,9 +65,9 @@ export async function analyzeMeal(token, file, { title, mealType, notes, totalWe
   return (await parse(await request("/analyze", { method: "POST", token, form }))).data;
 }
 
-export async function listMeals(token, { page = 1, perPage = 10, search, mealType, status, start, end } = {}) {
+export async function listMeals(token, { page = 1, perPage = 10, search, mealType, status, start, end, ownerId } = {}) {
   const query=new URLSearchParams({page,perPage,sort:"-eatenAt"});
-  for(const [key,value] of Object.entries({search,mealType,status,start,end})) if(value) query.set(key,value);
+  for(const [key,value] of Object.entries({search,mealType,status,start,end,ownerId})) if(value) query.set(key,value);
   const payload = await parse(await request(`/meals?${query}`, { token }));
   return { meals: payload.data, meta: payload.meta };
 }
@@ -102,4 +102,15 @@ export async function getMonitoring(token) {
 
 export async function getSummary(token,start,end) {
   return (await parse(await request(`/meals/summary?${new URLSearchParams({start,end})}`,{token}))).data;
+}
+
+export async function getAdminOverview(token) {
+  return (await parse(await request('/admin/overview', {token}))).data;
+}
+export async function listAdminUsers(token, {page=1, perPage=10, search='', status='all'}={}) {
+  const payload = await parse(await request(`/admin/users?${new URLSearchParams({page,perPage,search,status})}`, {token}));
+  return {users: payload.data, meta: payload.meta};
+}
+export async function setAdminUserStatus(token, id, isActive) {
+  return (await parse(await request(`/admin/users/${encodeURIComponent(id)}/status`, {method:'PATCH',token,json:{isActive}}))).data;
 }
